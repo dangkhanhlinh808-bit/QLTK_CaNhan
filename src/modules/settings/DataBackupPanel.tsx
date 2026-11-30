@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef } from "react";
+import React, { useRef, useState } from "react";
 import {
   Cloud,
   Database,
@@ -28,6 +28,11 @@ export function DataBackupPanel() {
   const {
     snapshot,
     storageMode,
+    authUser,
+    signUpWithEmail,
+    signInWithEmail,
+    signOut,
+    migrateLocalToCloud,
     exportSnapshotJson,
     importSnapshotJson,
     resetToSample,
@@ -35,6 +40,10 @@ export function DataBackupPanel() {
     notify,
   } = useExpenseStore();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isMigrating, setIsMigrating] = useState(false);
+  const [isAuthBusy, setIsAuthBusy] = useState(false);
 
   const handleExportJson = () => {
     const json = exportSnapshotJson();
@@ -76,6 +85,47 @@ export function DataBackupPanel() {
     }
   };
 
+  const handleSignIn = async () => {
+    setIsAuthBusy(true);
+    try {
+      await signInWithEmail(email.trim(), password);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Không thể đăng nhập", "error");
+    } finally {
+      setIsAuthBusy(false);
+    }
+  };
+
+  const handleSignUp = async () => {
+    setIsAuthBusy(true);
+    try {
+      await signUpWithEmail(email.trim(), password);
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Không thể đăng ký", "error");
+    } finally {
+      setIsAuthBusy(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Không thể đăng xuất", "error");
+    }
+  };
+
+  const handleCloudMigration = async () => {
+    setIsMigrating(true);
+    try {
+      await migrateLocalToCloud();
+    } catch (error) {
+      notify(error instanceof Error ? error.message : "Không thể di chuyển dữ liệu", "error");
+    } finally {
+      setIsMigrating(false);
+    }
+  };
+
   return (
     <div className="space-y-5">
       <div>
@@ -87,26 +137,52 @@ export function DataBackupPanel() {
         </p>
       </div>
 
-      {/* Future Cloud Status */}
-      <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-5 space-y-3 shadow-md">
+      {/* Account Controls and Migration Guidance */}
+      <div className="rounded-2xl bg-gradient-to-br from-slate-900 to-indigo-950 text-white p-5 space-y-4 shadow-md">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <Cloud className="w-5 h-5 text-indigo-300" />
             <h3 className="text-base font-semibold">
-              Trạng thái lưu trữ: {storageMode === "local" ? "Cục bộ (Trình duyệt)" : "Cloud"}
+              Trạng thái lưu trữ: {storageMode === "local" ? "Cục bộ (Trình duyệt)" : "Cloud cá nhân"}
             </h3>
           </div>
           <span className="px-2.5 py-1 rounded-full text-xs font-medium bg-indigo-500/30 text-indigo-200 border border-indigo-400/30">
-            Modular Ready
+            Supabase
           </span>
         </div>
-        <p className="text-sm text-slate-300 leading-relaxed">
-          Hiện tại toàn bộ dữ liệu được lưu an toàn ngay trên thiết bị của bạn thông qua tầng{" "}
-          <code className="px-1.5 py-0.5 rounded bg-white/10 text-indigo-200 text-xs">
-            ExpenseRepository
-          </code>
-          . Khi bạn muốn mở rộng thêm <strong>Đăng nhập</strong> và{" "}
-          <strong>Lưu dữ liệu lên Cloud</strong> (Supabase, Firebase hoặc PostgreSQL), chỉ cần bổ sung adapter mới mà không cần sửa giao diện.
+
+        {authUser ? (
+          <div className="space-y-3">
+            <p className="text-sm text-slate-200">Đang đăng nhập: <strong>{authUser.email}</strong></p>
+            <div className="flex flex-wrap gap-2">
+              <button type="button" onClick={handleCloudMigration} disabled={isMigrating}
+                className="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-semibold disabled:opacity-60">
+                {isMigrating ? "Đang đồng bộ..." : "Lưu dữ liệu hiện tại lên Cloud"}
+              </button>
+              <button type="button" onClick={handleSignOut}
+                className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold">
+                Đăng xuất
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-[1fr_1fr_auto_auto] sm:items-center">
+            <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="Email"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm outline-none placeholder:text-slate-400" />
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Mật khẩu"
+              className="w-full rounded-xl border border-white/15 bg-white/10 px-3 py-2 text-sm outline-none placeholder:text-slate-400" />
+            <button type="button" onClick={handleSignIn} disabled={isAuthBusy || !email || password.length < 6}
+              className="rounded-xl bg-indigo-500 hover:bg-indigo-600 px-3.5 py-2 text-xs font-semibold disabled:opacity-50">
+              Đăng nhập
+            </button>
+            <button type="button" onClick={handleSignUp} disabled={isAuthBusy || !email || password.length < 6}
+              className="rounded-xl border border-white/20 px-3.5 py-2 text-xs font-semibold hover:bg-white/10 disabled:opacity-50">
+              Tạo tài khoản
+            </button>
+          </div>
+        )}
+        <p className="text-xs text-slate-300 leading-relaxed">
+          Sau khi đăng nhập, dữ liệu chỉ thuộc tài khoản của bạn. Hãy bật xác minh email và áp dụng migration để bảo vệ dữ liệu.
         </p>
       </div>
 

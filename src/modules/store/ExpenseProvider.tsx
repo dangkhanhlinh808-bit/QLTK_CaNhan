@@ -8,7 +8,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { createEmptySnapshot } from "@/core/constants";
+import { createEmptySnapshot, STORAGE_KEY } from "@/core/constants";
 import { createExpenseRepository } from "@/core/repositories/storage";
 import {
   calculateBudgetStatuses,
@@ -30,6 +30,8 @@ import type {
   Wallet,
 } from "@/core/types";
 import { generateId, getCurrentMonthKey } from "@/core/utils/format";
+import { createSupabaseBrowserClient } from "@/core/supabase/browser";
+import type { User } from "@supabase/supabase-js";
 
 export type AppTab = "dashboard" | "transactions" | "budgets" | "categories" | "settings";
 
@@ -52,6 +54,11 @@ interface ExpenseContextValue {
   snapshot: AppDataSnapshot;
   isReady: boolean;
   storageMode: "local" | "cloud";
+  authUser: User | null;
+  signUpWithEmail: (email: string, password: string) => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  signOut: () => Promise<void>;
+  migrateLocalToCloud: () => Promise<void>;
   selectedMonth: string;
   setSelectedMonth: (month: string) => void;
   activeTab: AppTab;
@@ -86,7 +93,9 @@ interface ExpenseContextValue {
 const ExpenseContext = createContext<ExpenseContextValue | null>(null);
 
 export function ExpenseProvider({ children }: { children: React.ReactNode }) {
-  const repository = useMemo(() => createExpenseRepository(), []);
+  const supabase = useMemo(() => createSupabaseBrowserClient(), []);
+  const [authUser, setAuthUser] = useState<User | null>(null);
+  const repository = useMemo(() => createExpenseRepository(authUser?.id), [authUser?.id]);
   const [snapshot, setSnapshot] = useState<AppDataSnapshot>(() => createEmptySnapshot());
   const [isReady, setIsReady] = useState(false);
   const [selectedMonth, setSelectedMonth] = useState("");
@@ -410,10 +419,70 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     [snapshot.budgets, snapshot.transactions, snapshot.categories, selectedMonth]
   );
 
+  useEffect(() => {
+    if (!supabase) {
+      return;
+    }
+
+    void supabase.auth.getSession().then(({ data }) => {
+      setAuthUser(data.session?.user ?? null);
+    });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((_, session) => {
+      setAuthUser(session?.user ?? null);
+    });
+
+    return () => authListener.subscription.unsubscribe();
+  }, [supabase]);
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string) => {
+      if (!supabase) throw new Error("Chưa cấu hình Supabase.");
+      const { error } = await supabase.auth.signUp({ email, password });
+      if (error) throw error;
+      notify("Đã đăng ký tài khoản. Hãy kiểm tra email nếu dự án yêu cầu xác nhận.");
+    },
+    [notify, supabase]
+  );
+
+  const signInWithEmail = useCallback(
+    async (email: string, password: string) => {
+      if (!supabase) throw new Error("Chưa cấu hình Supabase.");
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      notify("Đã đăng nhập");
+    },
+    [notify, supabase]
+  );
+
+  const signOut = useCallback(async () => {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) throw error;
+    notify("Đã đăng xuất", "info");
+  }, [notify, supabase]);
+
+  const migrateLocalToCloud = useCallback(async () => {
+    if (!authUser) throw new Error("Hãy đăng nhập trước khi di chuyển dữ liệu.");
+
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) throw new Error("Không tìm thấy dữ liệu cục bộ để di chuyển.");
+
+    const localSnapshot = repository.parseImportedJson(raw);
+    await repository.saveSnapshot(localSnapshot);
+    setSnapshot(localSnapshot);
+    notify("Đã di chuyển dữ liệu cục bộ lên đám mây");
+  }, [authUser, notify, repository]);
+
   const value: ExpenseContextValue = {
     snapshot,
     isReady,
     storageMode: repository.mode,
+    authUser,
+    signUpWithEmail,
+    signInWithEmail,
+    signOut,
+    migrateLocalToCloud,
     selectedMonth,
     setSelectedMonth,
     activeTab,
