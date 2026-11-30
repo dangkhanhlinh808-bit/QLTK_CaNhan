@@ -6,8 +6,13 @@ import { formatCompactCurrency, formatCurrency, formatMonthLabel } from "@/core/
 import { useExpenseStore } from "@/modules/store/ExpenseProvider";
 
 export function SummaryCards() {
-  const { totalBalance, monthlyStats, walletBalances, selectedMonth } =
-    useExpenseStore();
+  const {
+    totalBalance,
+    monthlyStats,
+    walletBalances,
+    selectedMonth,
+    setActiveTab,
+  } = useExpenseStore();
 
   return (
     <div className="space-y-4">
@@ -84,9 +89,12 @@ export function SummaryCards() {
       {/* Horizontal Wallet Strip */}
       <div className="flex gap-2.5 overflow-x-auto pb-1">
         {walletBalances.map((wallet) => (
-          <div
+          <button
             key={wallet.id}
-            className="min-w-[165px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shrink-0"
+            type="button"
+            onClick={() => setActiveTab("categories")}
+            title="Nhấn để chỉnh sửa số dư ví"
+            className="min-w-[165px] flex items-center gap-3 px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-indigo-300 dark:hover:border-indigo-700 transition-colors text-left shrink-0"
           >
             <span className="text-xl">{wallet.icon}</span>
             <div>
@@ -97,7 +105,7 @@ export function SummaryCards() {
                 {formatCompactCurrency(wallet.currentBalance)}
               </p>
             </div>
-          </div>
+          </button>
         ))}
       </div>
     </div>

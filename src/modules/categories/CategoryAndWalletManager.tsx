@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { TransactionType } from "@/core/types";
 import { formatCurrency } from "@/core/utils/format";
 import { useExpenseStore } from "@/modules/store/ExpenseProvider";
@@ -27,6 +27,7 @@ export function CategoryAndWalletManager() {
     addCategory,
     deleteCategory,
     addWallet,
+    updateWallet,
     deleteWallet,
   } = useExpenseStore();
 
@@ -38,6 +39,32 @@ export function CategoryAndWalletManager() {
   const [walletName, setWalletName] = useState("");
   const [walletBalanceText, setWalletBalanceText] = useState("0");
   const [walletIcon, setWalletIcon] = useState("💳");
+
+  const [editingWalletId, setEditingWalletId] = useState<string | null>(null);
+  const [editWalletName, setEditWalletName] = useState("");
+  const [editWalletIcon, setEditWalletIcon] = useState("💳");
+  const [editWalletBalanceText, setEditWalletBalanceText] = useState("0");
+
+  const startEditingWallet = (wallet: (typeof walletBalances)[number]) => {
+    setEditingWalletId(wallet.id);
+    setEditWalletName(wallet.name);
+    setEditWalletIcon(wallet.icon);
+    setEditWalletBalanceText(String(wallet.currentBalance));
+  };
+
+  const handleSaveWalletEdit = async (walletId: string) => {
+    const cleanText = editWalletBalanceText.trim();
+    const isNegative = cleanText.startsWith("-");
+    const digits = cleanText.replace(/[^\d]/g, "");
+    const numericValue = digits ? Number(digits) * (isNegative ? -1 : 1) : 0;
+
+    await updateWallet(walletId, {
+      name: editWalletName,
+      icon: editWalletIcon,
+      targetCurrentBalance: numericValue,
+    });
+    setEditingWalletId(null);
+  };
 
   const handleAddCategory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,34 +167,126 @@ export function CategoryAndWalletManager() {
         </form>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {walletBalances.map((w) => (
-            <div
-              key={w.id}
-              className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30"
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-2xl">{w.icon}</span>
-                <div>
-                  <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    {w.name}
-                  </p>
-                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-                    Hiện có: {formatCurrency(w.currentBalance)}
-                  </p>
+          {walletBalances.map((w) => {
+            const isEditing = editingWalletId === w.id;
+            const iconOptions = WALLET_ICONS.includes(w.icon)
+              ? WALLET_ICONS
+              : [w.icon, ...WALLET_ICONS];
+
+            if (isEditing) {
+              return (
+                <div
+                  key={w.id}
+                  className="p-3.5 rounded-xl border-2 border-indigo-500 bg-indigo-50/40 dark:bg-indigo-950/20 space-y-2.5"
+                >
+                  <div className="flex gap-2">
+                    <select
+                      value={editWalletIcon}
+                      onChange={(e) => setEditWalletIcon(e.target.value)}
+                      aria-label="Biểu tượng ví"
+                      className="px-2 py-1.5 text-sm rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    >
+                      {iconOptions.map((icon) => (
+                        <option key={icon} value={icon}>
+                          {icon}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="text"
+                      value={editWalletName}
+                      onChange={(e) => setEditWalletName(e.target.value)}
+                      placeholder="Tên ví"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 text-sm font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                      Số dư hiện tại (VND)
+                    </label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={(() => {
+                        const neg = editWalletBalanceText.startsWith("-");
+                        const digits = editWalletBalanceText.replace(/[^\d]/g, "");
+                        if (!digits) return neg ? "-" : "";
+                        const formatted = new Intl.NumberFormat("vi-VN").format(
+                          Number(digits)
+                        );
+                        return neg ? `-${formatted}` : formatted;
+                      })()}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const neg = raw.startsWith("-");
+                        const digits = raw.replace(/[^\d]/g, "");
+                        setEditWalletBalanceText(neg ? `-${digits}` : digits);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-sm font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 tabular-nums"
+                      autoFocus
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-end gap-1.5 pt-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditingWalletId(null)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-slate-800"
+                    >
+                      <X className="w-3.5 h-3.5" /> Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleSaveWalletEdit(w.id)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 text-white"
+                    >
+                      <Check className="w-3.5 h-3.5" /> Lưu
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={w.id}
+                className="flex items-center justify-between p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/30"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-2xl shrink-0">{w.icon}</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                      {w.name}
+                    </p>
+                    <p className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+                      Hiện có: {formatCurrency(w.currentBalance)}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => startEditingWallet(w)}
+                    aria-label={`Chỉnh sửa ví ${w.name}`}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition-colors"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  {!w.isDefault && (
+                    <button
+                      type="button"
+                      onClick={() => void deleteWallet(w.id)}
+                      aria-label={`Xóa ví ${w.name}`}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
-              {!w.isDefault && (
-                <button
-                  type="button"
-                  onClick={() => void deleteWallet(w.id)}
-                  aria-label="Xóa ví"
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

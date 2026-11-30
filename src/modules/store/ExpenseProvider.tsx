@@ -72,6 +72,10 @@ interface ExpenseContextValue {
   addCategory: (input: Omit<Category, "id" | "isDefault">) => Promise<void>;
   deleteCategory: (categoryId: string) => Promise<void>;
   addWallet: (input: Omit<Wallet, "id" | "isDefault">) => Promise<void>;
+  updateWallet: (
+    walletId: string,
+    updates: { name?: string; icon?: string; targetCurrentBalance?: number }
+  ) => Promise<void>;
   deleteWallet: (walletId: string) => Promise<void>;
   exportSnapshotJson: () => string;
   importSnapshotJson: (rawJson: string) => Promise<void>;
@@ -282,6 +286,40 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     [notify, persistSnapshot]
   );
 
+  const updateWallet = useCallback(
+    async (
+      walletId: string,
+      updates: { name?: string; icon?: string; targetCurrentBalance?: number }
+    ) => {
+      await persistSnapshot((prev) => {
+        const txDelta = prev.transactions.reduce((sum, tx) => {
+          if (tx.walletId !== walletId) return sum;
+          return sum + (tx.type === "income" ? tx.amount : -tx.amount);
+        }, 0);
+
+        return {
+          ...prev,
+          wallets: prev.wallets.map((w) => {
+            if (w.id !== walletId) return w;
+            const nextInitialBalance =
+              updates.targetCurrentBalance !== undefined
+                ? Math.round(updates.targetCurrentBalance) - txDelta
+                : w.initialBalance;
+
+            return {
+              ...w,
+              name: updates.name !== undefined ? updates.name.trim() || w.name : w.name,
+              icon: updates.icon !== undefined ? updates.icon : w.icon,
+              initialBalance: nextInitialBalance,
+            };
+          }),
+        };
+      });
+      notify("Đã cập nhật số dư ví");
+    },
+    [notify, persistSnapshot]
+  );
+
   const deleteWallet = useCallback(
     async (walletId: string) => {
       const target = snapshot.wallets.find((w) => w.id === walletId);
@@ -396,6 +434,7 @@ export function ExpenseProvider({ children }: { children: React.ReactNode }) {
     addCategory,
     deleteCategory,
     addWallet,
+    updateWallet,
     deleteWallet,
     exportSnapshotJson,
     importSnapshotJson,
